@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "defaultModel": null,
+  "defaultProfile": "read-only",
+  "defaultThinking": "high",
+  "maxConcurrent": 2,
+  "timeoutMs": 300000,
+  "maxOutputBytes": 1048576,
+  "profiles": {
+    "read-only": ["read", "grep", "find", "ls"],
+    "verify": ["read", "grep", "find", "ls", "bash"],
+    "write": ["read", "grep", "find", "ls", "bash", "edit", "write"]
+  },
+  "payloadVerification": {
+    "enabled": true,
+    "failClosed": true,
+    "logPayloadMetadata": true
+  }
+}

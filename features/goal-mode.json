@@ -1,0 +1,25 @@
+{
+  "enabled": true,
+  "stateFile": ".pi/state/goal-mode/current.json",
+  "behavior": {
+    "injectGoalIntoSystemPrompt": true,
+    "trackAfterEveryAgentEnd": true,
+    "showStatusInTui": true,
+    "doNotAutoDispatchUnlessDispatchEnabled": true,
+    "doNotAutoPrUnlessDispatchPrEnabled": true,
+    "autoContinueUntilDone": true,
+    "maxTurns": 40,
+    "completionMarker": "GOAL_DONE"
+  },
+  "defaultAcceptanceCriteria": [
+    "Implementation stays inside stated scope.",
+    "Changed behavior is verified with tests or explicit command output.",
+    "Security-sensitive changes receive review before completion.",
+    "Final answer states what changed and how it was verified."
+  ],
+  "defaultNonGoals": [
+    "Do not rewrite unrelated code.",
+    "Do not change public behavior outside the objective.",
+    "Do not modify infrastructure unless the goal explicitly requires it."
+  ]
+}

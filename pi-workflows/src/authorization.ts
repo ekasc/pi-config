@@ -1,0 +1,2 @@
+import { WorkflowError } from "./errors.js";
+export function authorize(latestUserMessage:string|undefined, evidence:string) { const quoted=evidence.trim(); if(!quoted||!latestUserMessage||!latestUserMessage.includes(quoted)) throw new WorkflowError("AUTHORIZATION_INVALID","Authorization evidence must be a non-empty exact substring of the latest user-authored message.",undefined,"Quote the current user's explicit request exactly."); return quoted; }

@@ -1,0 +1,46 @@
+# Dependencies and build output
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+coverage/
+*.tsbuildinfo
+
+# Pi runtime data (may contain prompts, source code, paths, or credentials)
+sessions/
+state/
+.pi/
+agent/
+workflows/projects/
+workflows/runs/
+**/*.journal.jsonl
+
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*credentials*.json
+*auth*.json
+*trust*.json
+settings.json
+!settings.example.json
+
+# Logs, caches, and temporary files
+*.log
+*.cache.json
+*.bak
+*.tmp
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Package-manager debug logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*

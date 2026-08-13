@@ -1,0 +1,9 @@
+import fs from "node:fs";import path from "node:path";import type { Usage } from "./usage.js";
+export type TranscriptKind="user"|"assistant"|"tool-call"|"tool-result"|"status"|"error";
+export interface TranscriptEvent{kind:TranscriptKind;timestamp:string;text:string;tool?:string;hidden?:boolean}
+export interface TranscriptMetadata{taskId:string;sessionId?:string;sessionFile?:string;path:string;model:string;tier:string;state:"queued"|"running"|"completed"|"failed"|"cancelled";usage?:Usage;result?:unknown;events:TranscriptEvent[]}
+export function transcriptPath(cwd:string,runId:string,taskId:string){return path.join(cwd,".pi","workflows","transcripts",runId,`${taskId}.json`)}
+export function saveTranscript(t:TranscriptMetadata){fs.mkdirSync(path.dirname(t.path),{recursive:true});const temporary=`${t.path}.${process.pid}.tmp`;const content=JSON.stringify({...t,events:t.events.slice(-500)},null,2)+"\n";try{const descriptor=fs.openSync(temporary,"w",0o600);try{fs.writeFileSync(descriptor,content,"utf8");fs.fsyncSync(descriptor)}finally{fs.closeSync(descriptor)}fs.renameSync(temporary,t.path)}catch(error){try{fs.rmSync(temporary,{force:true})}catch{}throw error}}
+export function loadTranscript(p:string|undefined):TranscriptMetadata|undefined{if(!p)return;try{const x=JSON.parse(fs.readFileSync(p,"utf8"));if(!Array.isArray(x.events))return;return x as TranscriptMetadata}catch{return}}
+export function archiveTranscript(p:string|undefined){if(!p||!fs.existsSync(p))return;const attempts=path.join(path.dirname(p),"attempts");fs.mkdirSync(attempts,{recursive:true});const stamp=new Date().toISOString().replace(/[:.]/g,"-");fs.copyFileSync(p,path.join(attempts,`${path.basename(p,".json")}-${stamp}.json`))}
+export function appendEvent(events:TranscriptEvent[],event:TranscriptEvent){events.push(event);if(events.length>200)events.splice(0,events.length-200)}

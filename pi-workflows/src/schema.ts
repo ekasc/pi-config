@@ -1,0 +1,14 @@
+import { Type, type Static } from "typebox";
+
+export const Roles = ["inspect", "implement", "test", "verify", "synthesize"] as const;
+export const Tiers = ["small", "medium", "big"] as const;
+export const Accesses = ["read", "write"] as const;
+const UInt = Type.Integer({ minimum: 1 });
+export const LimitsSchema = Type.Object({ maxAgents: Type.Optional(UInt), maxConcurrency: Type.Optional(UInt), maxBigAgents: Type.Optional(UInt) }, { additionalProperties: false });
+export const AuthorizationSchema = Type.Object({ source: Type.Literal("explicit-user-request"), evidence: Type.String() }, { additionalProperties: false });
+const RoleSchema=Type.Union([Type.Literal("inspect"),Type.Literal("implement"),Type.Literal("test"),Type.Literal("verify"),Type.Literal("synthesize")]); const TierSchema=Type.Union([Type.Literal("small"),Type.Literal("medium"),Type.Literal("big")]); const AccessSchema=Type.Union([Type.Literal("read"),Type.Literal("write")]);
+export const TaskSchema = Type.Object({ id: Type.String({ pattern: "^[a-z][a-z0-9-]{0,63}$" }), title: Type.String({ minLength: 1 }), role: RoleSchema, tier: TierSchema, access: AccessSchema, dependsOn: Type.Array(Type.String()), prompt: Type.String({ minLength: 1 }), timeoutMs: Type.Optional(UInt) }, { additionalProperties: false });
+export const PlanSchema = Type.Object({ version: Type.Literal(1), goal: Type.String({ minLength: 1 }), authorization: AuthorizationSchema, tasks: Type.Array(TaskSchema, { minItems: 1 }), limits: Type.Optional(LimitsSchema) }, { additionalProperties: false });
+export const EvidenceSchema = Type.Object({ path: Type.Optional(Type.String()), command: Type.Optional(Type.String()), detail: Type.String({ minLength: 1 }) }, { additionalProperties: false });
+export const ResultSchema = Type.Object({ status: Type.Union([Type.Literal("completed"), Type.Literal("blocked"), Type.Literal("failed")]), summary: Type.String(), evidence: Type.Array(EvidenceSchema), changedFiles: Type.Array(Type.String()), tests: Type.Array(Type.Object({ command: Type.String(), passed: Type.Boolean(), summary: Type.String() }, { additionalProperties: false })), findings: Type.Array(Type.Object({ severity: Type.Union([Type.Literal("critical"),Type.Literal("high"),Type.Literal("medium"),Type.Literal("low")]), summary: Type.String(), evidence: Type.String() }, { additionalProperties: false })), suggestedTasks: Type.Array(Type.Object({ title: Type.String(), role: RoleSchema, suggestedTier: TierSchema, access: AccessSchema, reason: Type.String(), evidence: Type.String(), prompt: Type.String() }, { additionalProperties: false })) }, { additionalProperties: false });
+export type WorkflowPlan = Static<typeof PlanSchema>; export type WorkflowTask = Static<typeof TaskSchema>; export type WorkerResult = Static<typeof ResultSchema>; export type WorkflowTier = "small"|"medium"|"big"; export type WorkflowRole = "inspect"|"implement"|"test"|"verify"|"synthesize";

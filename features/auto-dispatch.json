@@ -1,0 +1,90 @@
+{
+  "enabled": false,
+  "trigger": {
+    "onAgentEnd": true,
+    "onlyWhenFilesChanged": true,
+    "ignoreExtensionInjectedMessages": true
+  },
+  "limits": {
+    "maxRounds": 3,
+    "maxFixLoops": 2,
+    "maxParallelAuditors": 4,
+    "stopWhenSameFindingRepeats": true
+  },
+  "verification": {
+    "commands": [
+      "npm run typecheck",
+      "npm run lint",
+      "npm test"
+    ],
+    "continueOnFailure": true
+  },
+  "selection": {
+    "conditional": true,
+    "skipDocsOnly": true,
+    "alwaysRunCorrectnessForCode": true
+  },
+  "auditors": [
+    {
+      "name": "correctness",
+      "model": { "provider": "opencode-go", "model": "deepseek-v4-flash", "thinking": "high" },
+      "escalationModel": { "provider": "openai-codex", "model": "gpt-5.5", "thinking": "medium" },
+      "escalationCategories": ["security", "architecture", "recovery"],
+      "escalateAt": "high",
+      "tools": ["read", "grep", "find", "ls", "bash"],
+      "blocking": true,
+      "canEdit": false,
+      "alwaysForCode": true,
+      "prompt": "Audit the change for correctness, edge cases, regressions, incomplete implementation, and scope drift."
+    },
+    {
+      "name": "security",
+      "model": { "provider": "openai-codex", "model": "gpt-5.5", "thinking": "medium" },
+      "tools": ["read", "grep", "find", "ls", "bash"],
+      "blocking": true,
+      "canEdit": false,
+      "categories": ["security"],
+      "prompt": "Audit auth, sessions, secrets, injection, XSS, CSRF, RBAC, data exposure, unsafe storage, and dependency risk."
+    },
+    {
+      "name": "tests",
+      "model": { "provider": "opencode-go", "model": "deepseek-v4-flash", "thinking": "high" },
+      "tools": ["read", "grep", "find", "ls", "bash"],
+      "blocking": false,
+      "canEdit": false,
+      "categories": ["tests", "architecture", "security"],
+      "prompt": "Audit for missing or weak behavioral tests, especially failure paths, integration boundaries, and regressions. Ignore trivial snapshot requests."
+    },
+    {
+      "name": "frontend",
+      "model": { "provider": "opencode-go", "model": "minimax-m3", "thinking": "high" },
+      "tools": ["read", "grep", "find", "ls", "bash"],
+      "blocking": false,
+      "canEdit": false,
+      "categories": ["frontend"],
+      "prompt": "Audit UI state handling, loading and error states, accessibility, responsive behavior, component structure, and unnecessary complexity."
+    }
+  ],
+  "fixer": {
+    "enabled": true,
+    "instruction": "Fix only blocking and important findings. Do not expand scope or rewrite unrelated code."
+  },
+  "fixPolicy": {
+    "fixBlocking": true,
+    "fixImportant": true,
+    "fixSuggestions": false
+  },
+  "pr": {
+    "enabled": false,
+    "requiresConfirmation": true,
+    "branchPrefix": "agent/",
+    "bodyFile": ".pi/state/auto-dispatch/pr-body.md",
+    "commands": {
+      "branch": "git checkout -b ${branch}",
+      "stage": "git add .",
+      "commit": "git commit -m \"${commitMessage}\"",
+      "push": "git push -u origin ${branch}",
+      "create": "gh pr create --title \"${title}\" --body-file ${bodyFile}"
+    }
+  }
+}

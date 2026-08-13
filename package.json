@@ -1,0 +1,45 @@
+{
+  "name": "pi-conditional-orchestration-stack",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Conditional routing, guardrails, subagents, threads, goals, audits, and multi-agent workflows for Pi.",
+  "type": "module",
+  "keywords": [
+    "pi-package",
+    "pi-coding-agent",
+    "agent",
+    "orchestration"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "pi": {
+    "extensions": [
+      "./extensions/guardrails/index.ts",
+      "./extensions/subagents/index.ts",
+      "./extensions/goal-mode/index.ts",
+      "./extensions/auto-dispatch/index.ts",
+      "./extensions/staged-fusion/index.ts",
+      "./extensions/prompt-router/index.ts",
+      "./extensions/threads/index.ts",
+      "./pi-workflows/index.ts"
+    ]
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "smoke": "node --import tsx scripts/smoke.ts",
+    "verify": "npm run typecheck && npm run smoke",
+    "verify:all": "npm run verify && npm --prefix pi-workflows run typecheck && npm --prefix pi-workflows test && npm --prefix pi-workflows run build"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "0.84.1",
+    "@earendil-works/pi-coding-agent": "0.84.1",
+    "@earendil-works/pi-tui": "0.84.1",
+    "typebox": "1.1.38"
+  },
+  "devDependencies": {
+    "@types/node": "26.0.1",
+    "tsx": "4.22.4",
+    "typescript": "6.0.3"
+  }
+}

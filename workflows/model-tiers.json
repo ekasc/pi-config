@@ -1,0 +1,7 @@
+{
+  "tiers": {
+    "small": "opencode-go/deepseek-v4-flash:medium",
+    "medium": "opencode-go/deepseek-v4-flash:xhigh",
+    "big": "opencode-go/deepseek-v4-flash:max"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "models": {
+    "small": "opencode-go/deepseek-v4-flash:low",
+    "medium": "opencode-go/deepseek-v4-pro:high",
+    "big": "alibaba-plan/qwen3.8-max:medium"
+  },
+  "limits": {},
+  "postWriteChecks": []
+}

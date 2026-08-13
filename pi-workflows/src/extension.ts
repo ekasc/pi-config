@@ -1,0 +1,2 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";import { registerWorkflowTool } from "./tool.js";import { registerCommands } from "./commands.js";
+export default function extension(pi:ExtensionAPI){let latestUser:string|undefined;pi.on("input",event=>{if(event.source!=="extension")latestUser=event.text;return {action:"continue"}});registerWorkflowTool(pi,()=>latestUser);registerCommands(pi)}

@@ -1,0 +1,23 @@
+{
+  "extensions": [
+    "../extensions/guardrails/index.ts",
+    "../extensions/subagents/index.ts",
+    "../extensions/goal-mode/index.ts",
+    "../extensions/auto-dispatch/index.ts",
+    "../extensions/staged-fusion/index.ts",
+    "../extensions/prompt-router/index.ts",
+    "../extensions/threads/index.ts",
+    "../pi-workflows/index.ts"
+  ],
+  "compaction": {
+    "enabled": true,
+    "reserveTokens": 16384,
+    "keepRecentTokens": 24000
+  },
+  "retry": {
+    "enabled": true,
+    "maxRetries": 2
+  },
+  "defaultProjectTrust": "ask",
+  "enableInstallTelemetry": false
+}

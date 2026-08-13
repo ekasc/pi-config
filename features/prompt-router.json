@@ -1,0 +1,23 @@
+{
+  "enabled": false,
+  "defaultAlias": "deepseek",
+  "routeEvery": "prompt_start_only",
+  "ignoreExtensionPrompts": true,
+  "models": {
+    "gpt": { "provider": "openai-codex", "model": "gpt-5.5", "thinking": "medium" },
+    "m3": { "provider": "opencode-go", "model": "minimax-m3", "thinking": "high" },
+    "deepseek": { "provider": "opencode-go", "model": "deepseek-v4-flash", "thinking": "high" }
+  },
+  "routes": [
+    { "name": "failure-escalation", "priority": 120, "alias": "gpt", "match": { "failureCountAtLeast": 1 } },
+    { "name": "security-risk", "priority": 100, "alias": "gpt", "match": { "categoriesAny": ["security"] } },
+    { "name": "architecture-risk", "priority": 95, "alias": "gpt", "match": { "categoriesAny": ["architecture"] } },
+    { "name": "frontend-work", "priority": 80, "alias": "m3", "match": { "categoriesAny": ["frontend"] } },
+    { "name": "cheap-routine-work", "priority": 50, "alias": "deepseek", "match": { "riskLevelAny": ["low"] } }
+  ],
+  "fallbacks": {
+    "gpt": ["m3", "deepseek"],
+    "m3": ["deepseek", "gpt"],
+    "deepseek": ["m3", "gpt"]
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "enabled": true,
+  "yoloMode": {
+    "enabled": false,
+    "bypassConfirmations": true,
+    "bypassBlocks": false
+  },
+  "permissions": {
+    "allowForSession": true
+  },
+  "sandbox": {
+    "enforceWorkspaceBoundary": true,
+    "blockProtectedReads": false,
+    "blockProtectedWrites": true,
+    "blockDangerousCommands": true,
+    "confirmRiskyCommands": true,
+    "confirmPackageInstalls": true,
+    "confirmNetworkScripts": true,
+    "confirmGitPush": true,
+    "confirmPrCreation": true,
+    "confirmMigrations": true,
+    "logDecisions": true
+  },
+  "allowedReadOutsideWorkspace": [],
+  "allowedWriteOutsideWorkspace": []
+}

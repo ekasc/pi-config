@@ -1,0 +1,40 @@
+{
+  "enabled": true,
+  "maxActive": 2,
+  "maxNestingDepth": 1,
+  "maxDevServers": 1,
+  "timeoutMs": 600000,
+  "maxOutputBytes": 1048576,
+  "devServerCommands": [
+    "wrangler dev",
+    "vite",
+    "next dev",
+    "npm run dev",
+    "pnpm dev",
+    "yarn dev",
+    "bun dev",
+    "npm start",
+    "pnpm start",
+    "yarn start"
+  ],
+  "profiles": {
+    "full": ["read", "grep", "find", "ls", "bash", "edit", "write"],
+    "read_only": ["read", "grep", "find", "ls"],
+    "review": ["read", "grep", "find", "ls", "bash"],
+    "verification": ["read", "grep", "find", "ls", "bash"]
+  },
+  "defaultProfile": "read_only",
+  "defaultModel": null,
+  "defaultThinking": "high",
+  "supervisionPacketMaxBytes": 8192,
+  "eventNotifications": {
+    "threadStarted": true,
+    "threadBlocked": true,
+    "threadCompleted": true,
+    "threadFailed": true,
+    "threadStopped": true,
+    "testRegression": true,
+    "riskyAction": true,
+    "scopeChange": true
+  }
+}
