@@ -123,11 +123,6 @@ export default function (pi: ExtensionAPI) {
     return readJson(statePath(cwd, FEATURE_NAME, "latest.json"), null);
   }
 
-  async function stagedIsActive(cwd: string): Promise<boolean> {
-    const staged = await readJson<{ active?: boolean } | null>(statePath(cwd, "staged-fusion", "current.json"), null);
-    return Boolean(staged?.active);
-  }
-
   async function routePromptStart(ctx: ExtensionContext, risk: RiskAssessment): Promise<void> {
     if (!config?.enabled) return;
     const match = matchRoute(signals, config.routes, risk);
@@ -177,7 +172,6 @@ export default function (pi: ExtensionAPI) {
     config = await loadConfig(ctx);
     if (!config.enabled) return;
     if ((config.ignoreExtensionPrompts ?? true) && inputSource === "extension") return;
-    if (await stagedIsActive(ctx.cwd)) return;
 
     signals.lastPrompt = event.prompt;
     signals.changedFiles = await changedFiles(ctx.cwd);
@@ -194,7 +188,7 @@ export default function (pi: ExtensionAPI) {
       payloadModel: payload?.model,
       inputSource,
       lastDecision,
-      note: "Prompt Router selects the starting model only; staged workflows own their model selection.",
+      note: "Prompt Router selects the starting model only.",
     });
   });
 

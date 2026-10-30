@@ -32,6 +32,7 @@ interface ThreadConfig {
   eventNotifications: Record<string, boolean>;
 }
 interface ThreadMessage { at: string; role: "assistant" | "activity" | "status" | "error"; text: string }
+interface ThreadMilestone { at: string; name: string; note?: string }
 interface ThreadState {
   threadId: string;
   name: string | null;
@@ -60,6 +61,7 @@ interface ThreadState {
   childPid: number | null;
   pendingPrompt?: string | null;
   recentMessages?: ThreadMessage[];
+  milestones?: ThreadMilestone[];
   revision?: number;
 }
 
@@ -79,7 +81,7 @@ export function defaultThreadConfig(): ThreadConfig {
   return {
     enabled: true, maxActive: 2, maxNestingDepth: 1, maxDevServers: 1, timeoutMs: 600_000, maxOutputBytes: 1_048_576,
     devServerCommands: ["wrangler dev", "vite", "next dev", "npm run dev", "pnpm dev", "yarn dev", "bun dev", "npm start", "pnpm start", "yarn start"],
-    profiles: { full: ["read", "grep", "find", "ls", "bash", "edit", "write"], read_only: ["read", "grep", "find", "ls"], review: ["read", "grep", "find", "ls", "bash"], verification: ["read", "grep", "find", "ls", "bash"] },
+    profiles: { full: ["read", "grep", "find", "ls", "bash", "edit", "write", "report_milestone"], read_only: ["read", "grep", "find", "ls", "report_milestone"], review: ["read", "grep", "find", "ls", "bash", "report_milestone"], verification: ["read", "grep", "find", "ls", "bash", "report_milestone"] },
     defaultProfile: "read_only", defaultModel: null, defaultThinking: "high", supervisionPacketMaxBytes: 8192,
     eventNotifications: { threadStarted: true, threadBlocked: true, threadCompleted: true, threadFailed: true, threadStopped: true, testRegression: true, riskyAction: true, scopeChange: true },
   };
@@ -105,6 +107,46 @@ function message(state: ThreadState, role: ThreadMessage["role"], text: string) 
 function resolveState(states: ThreadState[], id: string) { return states.find(state => state.threadId === id) ?? states.find(state => state.threadId.startsWith(id)); }
 function toolResult(text: string, details?: unknown) { return { content: [{ type: "text" as const, text }], details: details ?? {} }; }
 function toolError(text: string) { return { ...toolResult(text, { error: true }), isError: true }; }
+
+// sessionId -> owning thread, so report_milestone can find its state from inside
+// the thread's own session (threads run with noExtensions: true, so the tool is
+// injected as a custom tool instead of a registered extension tool).
+const threadBySessionId = new Map<string, { threadId: string; cwd: string }>();
+
+const reportMilestoneTool = {
+  name: "report_milestone",
+  label: "Report Milestone",
+  description: "Report a milestone checkpoint to your parent orchestrator. Call this when you complete a meaningful, verifiable unit of work (a drafted plan, a compiling change, passing tests). The parent is notified and can steer at checkpoints instead of continuously.",
+  promptSnippet: "Report a milestone checkpoint to the parent",
+  promptGuidelines: [
+    "Call report_milestone at each meaningful, verifiable checkpoint: plan drafted, implementation compiles, tests pass.",
+    "Keep notes short and evidence-based (file paths, test counts, commands run).",
+  ],
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    required: ["name"],
+    properties: {
+      name: { type: "string", minLength: 1, maxLength: 80, description: "Short milestone name, e.g. 'plan drafted' or 'tests passing'." },
+      note: { type: "string", maxLength: 2000, description: "Optional evidence note: files changed, test results, commands run." },
+    },
+  },
+  async execute(_toolCallId: string, params: any, _signal: unknown, _onUpdate: unknown, ctx: any) {
+    try {
+      const sessionId = ctx.sessionManager?.getSessionId?.();
+      const owner = sessionId ? threadBySessionId.get(sessionId) : undefined;
+      if (!owner) return toolError("report_milestone is only available inside a thread session.");
+      const state = await readJson(threadFile(owner.cwd, owner.threadId), null) as ThreadState | null;
+      if (!state) return toolError(`Thread ${owner.threadId} state not found.`);
+      (state.milestones ??= []).push({ at: new Date().toISOString(), name: String(params?.name ?? "").slice(0, 80), note: params?.note ? String(params.note).slice(0, 2000) : undefined });
+      await saveThread(owner.cwd, state);
+      return toolResult(`Milestone reported: ${params?.name}. The parent orchestrator will be notified at this checkpoint.`, { milestone: params?.name });
+    } catch (error: any) {
+      return toolError(`report_milestone failed: ${error?.message ?? error}`);
+    }
+  },
+};
+
 function freshPrompt(state: ThreadState, prompt: string) {
   const capability = state.profile === "full" ? "You may inspect and modify code within the assigned goal." : state.profile === "verification" ? "Run verification and report evidence. Do not edit source files." : "Inspect and report only. Do not modify code.";
   return [`## Goal: ${state.goal}`, "", "You are an independent persistent Pi thread supervised by a parent session.", capability, "Do not spawn threads or workflows.", "When interrupted by parent steering, abandon the rejected trajectory immediately and follow the correction.", "", state.contextMode === "fresh" ? "Inspect repository state yourself; do not assume the parent's conclusions are correct." : "Use the supplied context, then verify it against repository state.", "", "## Task", prompt || state.goal].join("\n");
@@ -132,10 +174,12 @@ class ThreadRuntime {
       cwd: this.ctx.cwd, model, thinkingLevel: this.state.thinking as any, resourceLoader: loader,
       tools: this.config.profiles[this.state.profile],
       excludeTools: ["workflow", "subagent", "spawn_thread", "send_input", "inspect_thread", "wait_thread", "close_thread", "list_threads"] as any,
+      customTools: [reportMilestoneTool as any],
       sessionManager: manager,
     });
     this.session = created.session;
     this.state.sessionFile = this.session.sessionFile ?? null;
+    threadBySessionId.set(this.session.sessionId, { threadId: this.state.threadId, cwd: this.ctx.cwd });
     this.unsubscribe = this.session.subscribe((event: any) => this.handleEvent(event));
     await saveThread(this.ctx.cwd, this.state);
   }
@@ -196,14 +240,14 @@ class ThreadRuntime {
   async close(reason = "closed by parent") {
     this.closed = true; this.steering = false;
     if (this.session && this.currentRun) { await this.session.abort(); await this.currentRun.catch(() => undefined); }
-    if (this.session) { await this.session.agent.waitForIdle().catch(() => undefined); this.unsubscribe?.(); this.session.dispose(); }
+    if (this.session) { threadBySessionId.delete(this.session.sessionId); await this.session.agent.waitForIdle().catch(() => undefined); this.unsubscribe?.(); this.session.dispose(); }
     this.state.status = "stopped"; this.state.completedAt = new Date().toISOString(); this.state.failureReason = reason; this.state.pendingPrompt = null; message(this.state, "status", `Stopped: ${reason}`); await saveThread(this.ctx.cwd, this.state);
   }
   async disposeForShutdown() {
     this.closed = true; this.steering = false;
     const wasActive = Boolean(this.currentRun);
     if (this.session && this.currentRun) { await this.session.abort(); await this.currentRun.catch(() => undefined); }
-    if (this.session) { await this.session.agent.waitForIdle().catch(() => undefined); this.unsubscribe?.(); this.session.dispose(); }
+    if (this.session) { threadBySessionId.delete(this.session.sessionId); await this.session.agent.waitForIdle().catch(() => undefined); this.unsubscribe?.(); this.session.dispose(); }
     if (wasActive) { this.state.status = "blocked"; this.state.failureReason = "parent session shut down during active turn"; message(this.state, "status", "Interrupted by parent session shutdown; steer to resume"); await saveThread(this.ctx.cwd, this.state); }
   }
 }
@@ -246,7 +290,7 @@ export default function threadsExtension(pi: ExtensionAPI) {
       const p = params as any, profile = (p.capability ?? config.defaultProfile) as ThreadProfile, mode = (p.mode ?? "background") as ThreadMode, contextMode = (p.context ?? "fresh") as ThreadContextMode;
       const model = config.defaultModel || (ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : ""); if (!model) return toolError("No model available for thread.");
       const threadId = randomUUID(), now = new Date().toISOString();
-      const state: ThreadState = { threadId, name: p.name?.trim() || null, goal: p.goal, status: "queued", mode, profile, contextMode, model, thinking: config.defaultThinking, parentSessionId: parentSessionId(ctx), sessionDir: join(ctx.cwd, ".pi", "threads", threadId, "sessions"), sessionFile: null, createdAt: now, updatedAt: now, completedAt: null, latestSummary: null, latestActivity: "Queued", filesChanged: [], commandsRun: [], testsRun: [], blocker: null, result: null, failureReason: null, nestingDepth: 0, childPid: null, pendingPrompt: freshPrompt({ goal: p.goal, profile, contextMode } as ThreadState, p.prompt || p.goal), recentMessages: [], revision: 0 };
+      const state: ThreadState = { threadId, name: p.name?.trim() || null, goal: p.goal, status: "queued", mode, profile, contextMode, model, thinking: config.defaultThinking, parentSessionId: parentSessionId(ctx), sessionDir: join(ctx.cwd, ".pi", "threads", threadId, "sessions"), sessionFile: null, createdAt: now, updatedAt: now, completedAt: null, latestSummary: null, latestActivity: "Queued", filesChanged: [], commandsRun: [], testsRun: [], blocker: null, result: null, failureReason: null, nestingDepth: 0, childPid: null, pendingPrompt: freshPrompt({ goal: p.goal, profile, contextMode } as ThreadState, p.prompt || p.goal), recentMessages: [], milestones: [], revision: 0 };
       await saveThread(ctx.cwd, state); queuedContexts.set(threadId, ctx); await pump();
       const runtime = runtimes.get(threadId);
       if (mode === "foreground" && runtime?.currentRun) await runtime.currentRun;

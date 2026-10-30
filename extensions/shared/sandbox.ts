@@ -34,15 +34,18 @@ export function validateCommand(command: string, config: GuardrailsConfig): Sand
 
 export function validatePath(path: string, mode: "read" | "write", cwd: string, config: GuardrailsConfig): SandboxDecisionResult {
   if (!config.enabled) return { decision: "allow", reason: "guardrails disabled" };
-  const allowOutside = mode === "read" ? config.allowedReadOutsideWorkspace : config.allowedWriteOutsideWorkspace;
+  if (mode === "read") {
+    if (config.sandbox.blockProtectedReads && isProtectedPath(path)) {
+      return { decision: "block", reason: `protected read blocked: ${path}` };
+    }
+    return { decision: "allow", reason: "read allowed" };
+  }
+  const allowOutside = config.allowedWriteOutsideWorkspace;
   if (config.sandbox.enforceWorkspaceBoundary) {
     const boundary = validateWorkspacePath(cwd, path, allowOutside);
     if (!boundary.ok) return { decision: "block", reason: boundary.reason };
   }
-  if (mode === "read" && config.sandbox.blockProtectedReads && isProtectedPath(path)) {
-    return { decision: "block", reason: `protected read blocked: ${path}` };
-  }
-  if (mode === "write" && config.sandbox.blockProtectedWrites && isProtectedPath(path)) {
+  if (config.sandbox.blockProtectedWrites && isProtectedPath(path)) {
     return { decision: "block", reason: `protected write blocked: ${path}` };
   }
   return { decision: "allow", reason: `${mode} allowed` };

@@ -1,17 +1,16 @@
 # Pi Conditional Orchestration Stack
 
-A security-conscious, conditional orchestration setup for [Pi](https://github.com/badlogic/pi-mono). Ordinary tasks stay lightweight; planning, model routing, subagents, audits, and staged execution activate only when the task warrants them.
+A security-conscious, conditional orchestration setup for [Pi](https://github.com/badlogic/pi-mono). Ordinary tasks stay lightweight; planning, model routing, subagents, and audits activate only when the task warrants them.
 
 > [!IMPORTANT]
 > This repository contains reusable configuration and source code—not a complete copy of `~/.pi`. Runtime sessions, credentials, local state, logs, and dependencies are intentionally excluded.
 
 ## Features
 
-- **Shared risk classifier** — routing, staging, and auditing use one risk decision surface.
-- **Prompt Router** — selects a starting model for normal tasks without overriding explicit staged or subagent model choices.
+- **Shared risk classifier** — routing and auditing use one risk decision surface.
+- **Prompt Router** — selects a starting model for normal tasks without overriding explicit subagent model choices.
 - **Explicit-model Subagents** — isolated child Pi processes verify that requested, session, and provider-payload models match.
 - **Goal Mode** — durable objectives with pause, resume, criteria, non-goals, and evidence.
-- **Staged Fusion** — conditionally adds planning, implementation, tests, security review, and final review.
 - **Auto Dispatch** — runs change-aware verification and relevant auditors after code changes.
 - **Guardrails** — blocks known destructive commands and requires confirmation for risky operations.
 - **Threads** — persistent independent agent sessions.
@@ -101,10 +100,6 @@ Then run `npm ci && npm run verify` from `<project>/.pi`.
 /goal non-goal add <constraint>
 /goal evidence add <note>
 
-/staged <task>
-/staged plan <task>
-/staged status|run|resume|cancel
-
 /dispatch on|off|status|reset|run
 /router on|off|status|reset
 /router debug on|off
@@ -139,14 +134,6 @@ The main session keeps its selected model. The child is isolated and fails close
 ```
 
 Goal Mode continues until completion, a blocker, pause, or its configured turn limit. Completion requires an exact final `GOAL_DONE` line.
-
-### Complex or high-risk work
-
-```text
-/staged Migrate OAuth sessions from local storage to secure cookies
-```
-
-The shared classifier chooses the stage set. Low-risk tasks skip ceremony; high-risk tasks receive planning and final review, with test and security auditors when relevant.
 
 ### Multi-agent workflow
 

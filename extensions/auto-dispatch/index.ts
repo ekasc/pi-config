@@ -148,10 +148,6 @@ export function shouldTriggerFix(summaries: AuditSummary[], policy: DispatchFixP
     || (policy.fixSuggestions && summary.suggestions.length > 0));
 }
 
-export function shouldSkipForStagedStage(stagedState: { active?: boolean; [key: string]: unknown } | null): boolean {
-  return Boolean(stagedState?.active);
-}
-
 export function selectAuditors(config: AutoDispatchConfig, risk: RiskAssessment): AuditorDef[] {
   if (!config.selection.conditional) return config.auditors.slice(0, config.limits.maxParallelAuditors);
   if (config.selection.skipDocsOnly && risk.docsOnly) return [];
@@ -181,7 +177,6 @@ export function buildAuditorPrompt(
   verificationOutput: string,
   risk: RiskAssessment,
   goalContext: string | null,
-  stagedContext: string | null,
 ): string {
   return [
     "You are an independent read-only audit thread.",
@@ -196,7 +191,6 @@ export function buildAuditorPrompt(
     `Risk categories: ${risk.categories.join(", ") || "none"}`,
     `Risk reasons: ${risk.reasons.join("; ")}`,
     goalContext ? `Goal: ${goalContext}` : "Goal: none",
-    stagedContext ? `Staged workflow: ${stagedContext}` : "Staged workflow: none",
     "",
     "Git status:",
     bundle.status || "(clean)",
@@ -235,21 +229,13 @@ async function runAuditorSession(auditor: AuditorDef, prompt: string, cwd: strin
 async function conciseActiveContext(cwd: string): Promise<{
   goal: string | null;
   goalObjective: string | null;
-  staged: string | null;
-  stagedTask: string | null;
-  stagedSkips: boolean;
   workflowKey: string | null;
 }> {
   const goal = await readJson<{ active?: boolean; paused?: boolean; slug?: string; objective?: string; status?: string; currentStep?: string } | null>(statePath(cwd, "goal-mode", "current.json"), null);
-  const staged = await readJson<{ active?: boolean; slug?: string; task?: string; status?: string; currentStageIndex?: number; stages?: Array<{ name: string }> } | null>(statePath(cwd, "staged-fusion", "current.json"), null);
-  const stage = staged?.stages?.[staged.currentStageIndex ?? 0]?.name;
   return {
     goal: goal?.active ? `${goal.objective}; status=${goal.status}; step=${goal.currentStep}` : null,
     goalObjective: goal?.active ? goal.objective ?? null : null,
-    staged: staged?.active ? `${staged.task}; status=${staged.status}; stage=${stage}` : null,
-    stagedTask: staged?.task ?? null,
-    stagedSkips: shouldSkipForStagedStage(staged),
-    workflowKey: staged?.active && staged.slug ? `staged:${staged.slug}` : goal?.active && goal.slug ? `goal:${goal.slug}` : null,
+    workflowKey: goal?.active && goal.slug ? `goal:${goal.slug}` : null,
   };
 }
 
@@ -308,10 +294,6 @@ export default function (pi: ExtensionAPI) {
     if ((!config.enabled && !force) || dispatchState.running) return;
 
     const activeContext = await conciseActiveContext(ctx.cwd);
-    if (activeContext.stagedSkips) {
-      if (ctx.hasUI) ctx.ui.notify("[dispatch] deferred until staged workflow completes", "info");
-      return;
-    }
 
     const bundle = await diffBundle(ctx.cwd);
     if (bundle.status === "not a git repository") {
@@ -333,10 +315,7 @@ export default function (pi: ExtensionAPI) {
     }
 
     const diffHash = hashText(bundle.diff + bundle.names.join("\n"));
-    const stagedHandoff = taskKeyOverride.startsWith("staged:");
-    const riskPrompt = stagedHandoff
-      ? activeContext.stagedTask ?? currentTaskPrompt
-      : activeContext.goalObjective ?? currentTaskPrompt ?? inputText;
+    const riskPrompt = activeContext.goalObjective ?? currentTaskPrompt ?? inputText;
     const previousRisk = dispatchState.rounds.at(-1)?.risk;
     const freshRisk = assessRisk(riskPrompt || inputText, bundle.names, 0);
     const risk = previousRisk && previousRisk.score > freshRisk.score ? previousRisk : freshRisk;
@@ -408,7 +387,7 @@ export default function (pi: ExtensionAPI) {
 
     const results = await Promise.all(selected.map(async (auditor) => {
       const effectiveAuditor = resolveAuditorForRisk(auditor, risk);
-      const prompt = buildAuditorPrompt(effectiveAuditor.prompt, bundle, verificationOutput, risk, activeContext.goal, activeContext.staged);
+      const prompt = buildAuditorPrompt(effectiveAuditor.prompt, bundle, verificationOutput, risk, activeContext.goal);
       try {
         const output = await runAuditorSession(effectiveAuditor, prompt, ctx.cwd);
         return { auditor: effectiveAuditor, output, summary: parseAuditOutput(output) };
@@ -501,8 +480,6 @@ export default function (pi: ExtensionAPI) {
     if (!config.enabled || !config.trigger.onAgentEnd || dispatchState.running) return;
     const isFixerTurn = inputSource === "extension" && inputText.startsWith("[Auto Dispatch Fix]");
     if (inputSource === "extension" && config.trigger.ignoreExtensionInjectedMessages && !isFixerTurn) return;
-    const activeContext = await conciseActiveContext(ctx.cwd);
-    if (activeContext.stagedSkips) return;
     if (config.trigger.onlyWhenFilesChanged) {
       const bundle = await diffBundle(ctx.cwd);
       if (bundle.names.length === 0) return;

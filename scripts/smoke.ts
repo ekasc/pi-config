@@ -20,17 +20,9 @@ import {
   parseAuditOutput,
   resolveAuditorForRisk,
   selectAuditors,
-  shouldSkipForStagedStage,
   shouldTriggerFix,
   verificationCommandFailed,
 } from "../extensions/auto-dispatch/index.ts";
-import {
-  createStagedState,
-  currentStage,
-  defaultStagedFusionConfig,
-  renderStagePrompt,
-  selectStages,
-} from "../extensions/staged-fusion/index.ts";
 import { defaultPromptRouterConfig, matchRoute } from "../extensions/prompt-router/index.ts";
 import { commandDecision, defaultGuardrailsConfig, pathDecision } from "../extensions/guardrails/index.ts";
 import { guardrailsSelfTest, validateCommand, validatePath } from "../extensions/shared/sandbox.ts";
@@ -169,17 +161,6 @@ assert(!completedWithMarker(extractLastAssistantText(event), "GOAL_DONE"), "user
 assert(completedWithMarker("Finished\nGOAL_DONE", "GOAL_DONE"), "standalone final marker completes a goal");
 assert(!completedWithMarker("GOAL_DONE but not really", "GOAL_DONE"), "marker must be an exact final line");
 
-console.log("\n=== Conditional Staged Fusion ===");
-const stagedConfig = defaultStagedFusionConfig();
-assertEq(selectStages(stagedConfig, routineRisk).map((stage) => stage.name), ["repo_scan", "implement", "verify"], "low risk omits plan and final review");
-assertEq(selectStages(stagedConfig, securityRisk).map((stage) => stage.name), ["repo_scan", "plan", "implement", "verify", "final_review"], "high risk uses the full workflow");
-const planStages = selectStages(stagedConfig, routineRisk, true).map((stage) => stage.name);
-assert(planStages.includes("plan") && planStages.includes("implement"), "plan-only workflow can later resume implementation");
-let staged = createStagedState("Add Google OAuth login", stagedConfig, false, securityRisk);
-assert(staged.active && staged.stages.length === 5, "creates high-risk staged state");
-assertEq(currentStage(staged)?.name, "repo_scan", "starts at repo scan");
-assert(renderStagePrompt(staged).includes("Do only this stage"), "renders bounded stage prompt");
-
 console.log("\n=== Conditional Auto Dispatch ===");
 const dispatchConfig = defaultAutoDispatchConfig();
 assertEq(selectAuditors(dispatchConfig, routineRisk).map((auditor) => auditor.name), [], "docs-only changes skip specialist audits");
@@ -194,8 +175,6 @@ assertEq(validAudit.blocking_findings.length, 1, "parses blocking findings");
 const fallbackAudit = parseAuditOutput("HIGH: issue without footer");
 assert(Boolean(fallbackAudit.footer_missing) && fallbackAudit.blocking_findings.length === 1, "falls back when footer missing");
 assert(shouldTriggerFix([validAudit], dispatchConfig.fixPolicy), "blocking findings trigger fix");
-assert(shouldSkipForStagedStage({ active: true, currentStageIndex: 3 }), "dispatch waits for any active staged workflow");
-assert(!shouldSkipForStagedStage({ active: false }), "dispatch runs after staged workflow completes");
 assert(verificationCommandFailed({ allowed: true, exitCode: 1 }), "non-zero verification exit code fails dispatch");
 assert(!verificationCommandFailed({ allowed: true, exitCode: 0 }), "zero verification exit code passes dispatch");
 

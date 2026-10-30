@@ -21,5 +21,15 @@
     "Do not rewrite unrelated code.",
     "Do not change public behavior outside the objective.",
     "Do not modify infrastructure unless the goal explicitly requires it."
-  ]
+  ],
+  "t3": {
+    "detectEnv": [
+      "T3_MCP_URL",
+      "T3_PI_RUNTIME_MODE"
+    ],
+    "preferT3Delegation": true,
+    "forbidTopLevelThreadsForSubwork": true,
+    "respectPendingQueueBeforeContinue": true,
+    "note": "State stays cwd-scoped. In T3 Code this isolates goals per scratch thread and per worktree. Do not share one worktree across competing T3 goals."
+  }
 }

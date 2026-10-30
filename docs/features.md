@@ -19,7 +19,6 @@ Prompt Router selects the model only at the start of a normal user task.
 It does not route:
 
 - extension-generated Goal Mode continuations
-- Staged Fusion stages
 - Auto Dispatch fixer turns
 
 Task-local file and tool signals reset on each interactive/RPC prompt. Only a failed prior task can carry a bounded escalation signal into the next task; a successful task clears it.
@@ -36,7 +35,7 @@ Profiles:
 | `verify` | read-only tools plus `bash` |
 | `write` | verification tools plus `edit`, `write` |
 
-Children load only the Subagents and Guardrails extensions. This prevents Prompt Router, Staged Fusion, or another main-session workflow from overriding the selected child model. Child state is ephemeral (`--no-session`), recursion is disabled, concurrency is bounded, and cancellation/timeout terminate only the child process.
+Children load only the Subagents and Guardrails extensions. This prevents Prompt Router or another main-session workflow from overriding the selected child model. Child state is ephemeral (`--no-session`), recursion is disabled, concurrency is bounded, and cancellation/timeout terminate only the child process.
 
 Every child provider call writes safe routing metadata to:
 
@@ -72,33 +71,7 @@ GOAL_DONE
 
 Markers in user messages or earlier assistant messages do not count.
 
-Goal Mode does not compete with another active workflow. Staged Fusion and Auto Dispatch hand control back to Goal Mode when they finish.
-
-## Staged Fusion
-
-State is stored at:
-
-```text
-.pi/state/staged-fusion/current.json
-```
-
-Default stage policy:
-
-| Risk | Stages |
-|---|---|
-| Low | `repo_scan -> implement -> verify` |
-| Medium | `repo_scan -> plan -> implement -> verify` |
-| High | `repo_scan -> plan -> implement -> verify -> final_review` |
-
-`/staged plan <task>` pauses at the implementation boundary. `/staged run` resumes from `implement`.
-
-Each stage writes evidence to:
-
-```text
-.pi/state/staged-fusion/<task-slug>/<stage>.md
-```
-
-Stage prompts include prior evidence paths rather than repeating all prior output.
+Goal Mode does not compete with another active workflow. Auto Dispatch hands control back to Goal Mode when it finishes.
 
 ## Auto Dispatch
 

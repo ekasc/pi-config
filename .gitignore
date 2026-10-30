@@ -33,6 +33,7 @@ settings.json
 *.log
 *.cache.json
 *.bak
+*.bak-*
 *.tmp
 .DS_Store
 Thumbs.db

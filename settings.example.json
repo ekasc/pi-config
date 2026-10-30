@@ -4,7 +4,6 @@
     "../extensions/subagents/index.ts",
     "../extensions/goal-mode/index.ts",
     "../extensions/auto-dispatch/index.ts",
-    "../extensions/staged-fusion/index.ts",
     "../extensions/prompt-router/index.ts",
     "../extensions/threads/index.ts",
     "../pi-workflows/index.ts"

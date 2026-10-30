@@ -1,13 +1,21 @@
-import { isAbsolute, resolve } from "node:path";
-import { rm } from "node:fs/promises";
+import { dirname, isAbsolute, resolve } from "node:path";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import type { AgentEndEvent, ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { loadFeatureConfig, readJson, writeJson } from "../shared/config.ts";
+import { loadFeatureConfig, readJson } from "../shared/config.ts";
 import { changedFiles } from "../shared/git.ts";
 import { slugify } from "../shared/text.ts";
 import type { GoalModeConfig, GoalState, GoalStatus } from "../shared/types.ts";
 
 const FEATURE_NAME = "goal-mode";
 const MAX_GOAL_LENGTH = 4000;
+
+interface GoalModeT3Tuning {
+  preferT3Delegation?: boolean;
+  forbidTopLevelThreadsForSubwork?: boolean;
+  respectPendingQueueBeforeContinue?: boolean;
+}
+
+type GoalModeConfigT3 = GoalModeConfig & { t3?: GoalModeT3Tuning };
 
 export function defaultGoalModeConfig(): GoalModeConfig {
   return {
@@ -37,6 +45,10 @@ export function defaultGoalModeConfig(): GoalModeConfig {
   };
 }
 
+export function isT3Environment(): boolean {
+  return Boolean(process.env.T3_MCP_URL || process.env.T3_PI_RUNTIME_MODE);
+}
+
 export function createGoalState(objective: string, config: GoalModeConfig): GoalState {
   return {
     active: true,
@@ -55,9 +67,21 @@ export function createGoalState(objective: string, config: GoalModeConfig): Goal
   };
 }
 
-export function renderGoalContext(state: GoalState, marker = "GOAL_DONE"): string {
-  if (!state.active || state.paused) return "";
+function t3GuidanceBlock(): string {
   return [
+    "T3 Code adaptation (this Pi session runs inside a T3 thread):",
+    "- Child work belongs to THIS thread. Discover models with orchestrator_capabilities, then delegate with mcp__t3-code__delegate_task. Do not use Pi's native subagent/threads spawn for goal work.",
+    "- Never use t3_thread_launch or create_threads for sub-work. Those create ordinary top-level conversations, not child agents.",
+    "- For each delegated review round call delegate_task again with the full brief plus prior findings; track each round by its own taskId with a distinct clientRequestId.",
+    "- Prefer delegate_task mode='async' for long work and end the turn instead of polling; a completion notification wakes this thread. Use task_status only when the result is needed mid-turn. mode='wait' timeouts do not cancel the child — keep the taskId and re-read status later.",
+    "- Do not send follow-ups to a delegated child's childThreadId with t3_thread_send; that ID is backing storage, not a review channel.",
+    "- Register every PR with link_pull_request. Respect the thread's runtimeMode; never bypass approvals to keep the goal moving.",
+  ].join("\n");
+}
+
+export function renderGoalContext(state: GoalState, marker = "GOAL_DONE", t3active = isT3Environment()): string {
+  if (!state.active || state.paused) return "";
+  const base = [
     "## Active Goal",
     `Objective: ${state.objective}`,
     `Status: ${state.status}`,
@@ -70,7 +94,9 @@ export function renderGoalContext(state: GoalState, marker = "GOAL_DONE"): strin
     "- Keep work tied to the objective and avoid unrelated cleanup.",
     "- Use evidence, not claims, to decide whether the goal is complete.",
     `- Only when fully complete, end the final response with ${marker} on its own line.`,
-  ].join("\n");
+  ];
+  if (t3active) base.push(t3GuidanceBlock());
+  return base.join("\n");
 }
 
 export function extractLastAssistantText(event: AgentEndEvent): string {
@@ -103,14 +129,26 @@ function renderContinuationPrompt(): string {
   return "[Goal Mode Continue]\nContinue the active goal from the current step. Stay inside scope and verify before declaring completion.";
 }
 
+async function atomicWriteJson(path: string, value: unknown): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  const temp = `${path}.${process.pid}.${Date.now()}.tmp`;
+  await writeFile(temp, JSON.stringify(value, null, 2) + "\n", "utf-8");
+  try {
+    await rename(temp, path);
+  } catch (error) {
+    await rm(temp, { force: true });
+    throw error;
+  }
+}
+
 export default function (pi: ExtensionAPI) {
-  let config: GoalModeConfig | null = null;
+  let config: GoalModeConfigT3 | null = null;
   let goalState: GoalState | null = null;
   let currentInputSource: "interactive" | "rpc" | "extension" = "interactive";
   let currentInputText = "";
 
-  async function loadConfig(ctx: ExtensionContext): Promise<GoalModeConfig> {
-    return loadFeatureConfig(ctx.cwd, FEATURE_NAME, defaultGoalModeConfig(), ctx.isProjectTrusted());
+  async function loadConfig(ctx: ExtensionContext): Promise<GoalModeConfigT3> {
+    return loadFeatureConfig(ctx.cwd, FEATURE_NAME, defaultGoalModeConfig() as GoalModeConfigT3, ctx.isProjectTrusted());
   }
 
   function configuredGoalPath(cwd: string, activeConfig: GoalModeConfig): string {
@@ -125,7 +163,7 @@ export default function (pi: ExtensionAPI) {
   async function saveGoal(cwd: string, state: GoalState): Promise<void> {
     const activeConfig = config ?? defaultGoalModeConfig();
     goalState = state;
-    await writeJson(configuredGoalPath(cwd, activeConfig), state);
+    await atomicWriteJson(configuredGoalPath(cwd, activeConfig), state);
   }
 
   async function clearGoal(cwd: string): Promise<void> {
@@ -136,6 +174,10 @@ export default function (pi: ExtensionAPI) {
 
   function appendLog(state: GoalState, event: string, details: Record<string, unknown> = {}): GoalState {
     return { ...state, log: [...state.log, { at: new Date().toISOString(), event, details }] };
+  }
+
+  function respectQueue(): boolean {
+    return config?.t3?.respectPendingQueueBeforeContinue ?? true;
   }
 
   pi.on("input", (event) => {
@@ -188,14 +230,40 @@ export default function (pi: ExtensionAPI) {
       changedFiles: files,
       status: nextStatus,
       inputSource: currentInputSource,
+      t3: isT3Environment(),
     });
     await saveGoal(ctx.cwd, next);
+
+    // Under T3, a queued follow-up behind pending user input piles up turns.
+    // Persist state first, then only continue when the queue is clear.
+    if (isT3Environment() && respectQueue() && ctx.hasPendingMessages()) return;
 
     const goalOwnedExtensionTurn = currentInputText.startsWith("[Goal Mode");
     const mayContinue = currentInputSource !== "extension" || goalOwnedExtensionTurn;
     if (config.behavior.autoContinueUntilDone && nextStatus !== "blocked" && mayContinue) {
       pi.sendUserMessage(renderContinuationPrompt(), { deliverAs: "followUp" });
     }
+  });
+
+  // Auto-compaction (`threshold` with willRetry:false) rebuilds agent.state.messages
+  // and then relies on `hasQueuedMessages()` to continue the loop. The goal's
+  // follow-up is queued from `agent_end`, but if that queue is consumed or
+  // cleared by the compaction rebuild/continue dance, the goal appears to
+  // stop. This handler re-queues the continuation after a non-retry
+  // compaction when the goal is still active and no message is already pending.
+  pi.on("session_compact", async (event, ctx) => {
+    config = await loadConfig(ctx);
+    if (!config.enabled || !config.behavior.autoContinueUntilDone) return;
+    goalState = await loadGoal(ctx.cwd);
+    if (!goalState?.active || goalState.paused) return;
+    if (event.willRetry) return;
+    if (event.reason !== "threshold") return;
+    if (goalState.status === "blocked") return;
+    if (ctx.hasPendingMessages()) return;
+    // Check turn budget - compaction itself does not consume a turn, but verify we are not at max
+    const maxTurns = config.behavior.maxTurns ?? 40;
+    if ((goalState.turnCount ?? 0) >= maxTurns) return;
+    pi.sendUserMessage(renderContinuationPrompt(), { deliverAs: "followUp" });
   });
 
   pi.registerCommand("goal", {
@@ -218,6 +286,7 @@ export default function (pi: ExtensionAPI) {
           `Status: ${goalState.status}${goalState.paused ? " (paused)" : ""}`,
           `Current step: ${goalState.currentStep}`,
           `Turns: ${goalState.turnCount ?? 0}`,
+          ...(isT3Environment() ? ["Runtime: T3 Code (delegate via delegate_task)"] : []),
           "",
           "Acceptance criteria:",
           ...goalState.acceptanceCriteria.map((criterion) => `- ${criterion}`),
@@ -233,6 +302,16 @@ export default function (pi: ExtensionAPI) {
       // Codex-compatible behavior: bare /goal views the durable objective.
       if (!raw || (sub === "status" && parts.length === 1)) {
         return ctx.ui.notify(renderStatus(), "info");
+      }
+
+      if (sub === "t3" && parts.length === 1) {
+        return ctx.ui.notify([
+          `T3 detected: ${isT3Environment() ? "yes" : "no"} (T3_MCP_URL / T3_PI_RUNTIME_MODE)`,
+          "Delegation: orchestrator_capabilities -> delegate_task (async, end turn, task_status only mid-turn)",
+          "Forbidden for sub-work: t3_thread_launch, create_threads",
+          `State: ${configuredGoalPath(ctx.cwd, config)} (cwd-scoped; one goal per scratch thread / worktree)`,
+          "PRs: link_pull_request for every layer",
+        ].join("\n"), "info");
       }
 
       if (sub === "edit") {
@@ -305,6 +384,7 @@ export default function (pi: ExtensionAPI) {
         "[Goal Mode Start]",
         `Objective: ${objective}`,
         "Work toward the durable objective across turns. Keep changes scoped and verify the stopping condition before completion.",
+        ...(isT3Environment() ? ["T3: use orchestrator_capabilities + delegate_task for child work; never t3_thread_launch/create_threads for sub-work."] : []),
       ].join("\n"), { deliverAs: "followUp" });
     },
   });
